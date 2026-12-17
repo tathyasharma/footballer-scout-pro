@@ -1,0 +1,31 @@
+{
+  "players": 205,
+  "min_minutes_per_half": 450,
+  "repeatability": {
+    "progressive_passes_p90": 0.85,
+    "pass_completion_pct": 0.72,
+    "fouls_p90": 0.55,
+    "clearances_p90": 0.54,
+    "aerial_win_pct": 0.44,
+    "score": 0.39,
+    "tackles_won_p90": 0.38,
+    "blocks_p90": 0.37,
+    "interceptions_p90": 0.3,
+    "tackle_success_pct": 0.12,
+    "errors_p90": 0.1
+  },
+  "roc_auc": {
+    "First-half score (baseline)": {
+      "mean": 0.742,
+      "std": 0.096
+    },
+    "Random Forest": {
+      "mean": 0.756,
+      "std": 0.087
+    },
+    "XGBoost": {
+      "mean": 0.755,
+      "std": 0.088
+    }
+  }
+}

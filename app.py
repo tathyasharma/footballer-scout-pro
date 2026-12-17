@@ -1,204 +1,103 @@
-"""
-app.py
-Streamlit dashboard for the Footballer Scout Pro system.
-Run with: streamlit run app.py
-"""
+"""Streamlit dashboard. Run with: streamlit run app.py"""
+import json
+from pathlib import Path
 
-import streamlit as st
 import pandas as pd
-import numpy as np
-import pickle
-import os
-import plotly.express as px
 import plotly.graph_objects as go
+import streamlit as st
 
-# Page config
-st.set_page_config(
-    page_title="Footballer Scout Pro",
-    page_icon="⚽",
-    layout="wide"
-)
+from scripts.report_generator import generate_report
+from scripts.scoring import METRICS, score, similar
 
+ROOT = Path(__file__).resolve().parent
+LABELS = {
+    "aerial_win_pct": "Aerial win %",
+    "tackle_success_pct": "Tackle success %",
+    "interceptions_p90": "Interceptions",
+    "tackles_won_p90": "Tackles won",
+    "blocks_p90": "Blocks",
+    "pass_completion_pct": "Pass completion %",
+    "progressive_passes_p90": "Progressive passes",
+    "errors_p90": "Errors",
+    "fouls_p90": "Fouls",
+    "clearances_p90": "Clearances",
+    "score": "Overall score",
+}
+
+st.set_page_config(page_title="Footballer Scout Pro", page_icon="⚽", layout="wide")
 st.title("⚽ Footballer Scout Pro")
-st.markdown("*AI-powered center-back recruitment system inspired by Liverpool FC's analytics approach*")
+st.caption("Centre-back scouting on 2015/16 data from the Premier League, La Liga, Serie A and Ligue 1. "
+           "Data: StatsBomb open data.")
 
-tab1, tab2 = st.tabs(["📊 Dashboard", "🔍 Scout New Player"])
 
-# ── Load Data ──────────────────────────────────────────────
 @st.cache_data
-def load_data():
-    if os.path.exists("data/players_clean.csv"):
-        return pd.read_csv("data/players_clean.csv")
-    return None
-
-df = load_data()
-
-with tab1:
-    if df is None:
-        st.warning("No data found. Run scraper.py and preprocess.py first.")
-        st.stop()
-
-    # ── Sidebar Filters ─────────────────────────────────────────
-    st.sidebar.header("Filters")
-
-    if "Comp" in df.columns:
-        leagues = ["All"] + sorted(df["Comp"].dropna().unique().tolist())
-        selected_league = st.sidebar.selectbox("League", leagues)
-        if selected_league != "All":
-            df = df[df["Comp"] == selected_league]
-
-    if "Age" in df.columns:
-        min_age, max_age = int(df["Age"].min()), int(df["Age"].max())
-        age_range = st.sidebar.slider("Age Range", min_age, max_age, (min_age, max_age))
-        df = df[(df["Age"] >= age_range[0]) & (df["Age"] <= age_range[1])]
-
-    min_score = st.sidebar.slider("Minimum Defensive Score", 0, 100, 50)
-    if "defensive_score" in df.columns:
-        df = df[df["defensive_score"] >= min_score]
-
-    # ── KPI Cards ───────────────────────────────────────────────
-    col1, col2, col3, col4 = st.columns(4)
-    col1.metric("Players Analysed", len(df))
-    if "defensive_score" in df.columns:
-        col2.metric("Avg Defensive Score", f"{df['defensive_score'].mean():.1f}")
-        col3.metric("Top Score", f"{df['defensive_score'].max():.1f}")
-    if "is_elite" in df.columns:
-        col4.metric("Elite Players", df["is_elite"].sum())
-
-    st.divider()
-
-    # ── Top Players Table ────────────────────────────────────────
-    st.subheader("🏆 Top Players by Defensive Score")
-    display_cols = [c for c in ["Player", "Squad", "Comp", "Age", "defensive_score",
-                                  "Tkl", "Int", "Clr", "is_elite"] if c in df.columns]
-    top_df = df[display_cols].sort_values("defensive_score", ascending=False).head(20)
-    st.dataframe(top_df, use_container_width=True)
-
-    st.divider()
-
-    # ── Visualizations ───────────────────────────────────────────
-    col1, col2 = st.columns(2)
-
-    with col1:
-        st.subheader("📊 Defensive Score Distribution")
-        if "defensive_score" in df.columns:
-            fig = px.histogram(df, x="defensive_score", nbins=20,
-                              color_discrete_sequence=["#e63946"])
-            fig.update_layout(showlegend=False)
-            st.plotly_chart(fig, use_container_width=True)
-
-    with col2:
-        st.subheader("🎯 Tackles vs Interceptions")
-        if all(c in df.columns for c in ["Tkl", "Int", "Player"]):
-            fig = px.scatter(df, x="Tkl", y="Int",
-                            hover_data=["Player", "Squad"],
-                            color="defensive_score" if "defensive_score" in df.columns else None,
-                            color_continuous_scale="Reds")
-            st.plotly_chart(fig, use_container_width=True)
-
-    # ── Radar Chart ──────────────────────────────────────────────
-    st.subheader("🕸️ Player Comparison (Radar Chart)")
-    radar_cols = [c for c in ["Tkl", "TklW", "Int", "Clr", "Blocks"] if c in df.columns]
-
-    if radar_cols and "Player" in df.columns:
-        players_list = df["Player"].dropna().tolist()
-        selected_players = st.multiselect("Select players to compare", players_list,
-                                           default=players_list[:3] if len(players_list) >= 3 else players_list)
-
-        if selected_players:
-            fig = go.Figure()
-            for player in selected_players:
-                player_data = df[df["Player"] == player][radar_cols].values.flatten().tolist()
-                fig.add_trace(go.Scatterpolar(
-                    r=player_data,
-                    theta=radar_cols,
-                    fill="toself",
-                    name=player
-                ))
-            fig.update_layout(polar=dict(radialaxis=dict(visible=True)))
-            st.plotly_chart(fig, use_container_width=True)
-
-    # ── Scouting Report ──────────────────────────────────────────
-    st.subheader("📋 AI Scouting Report")
-
-    if os.path.exists("reports/scouting_reports.txt"):
-        with open("reports/scouting_reports.txt", "r") as f:
-            reports_text = f.read()
-        st.text_area("Generated Reports", reports_text, height=300)
-    else:
-        st.info("No reports generated yet. Run scripts/report_generator.py with your API key.")
-
-        if "Player" in df.columns:
-            selected_player = st.selectbox("Generate report for:", df["Player"].dropna().tolist())
-            api_key = st.text_input("Anthropic API Key", type="password")
-
-            if st.button("Generate Report") and api_key:
-                from scripts.report_generator import generate_report
-                player_data = df[df["Player"] == selected_player].iloc[0].to_dict()
-                with st.spinner("Generating scouting report..."):
-                    report = generate_report(player_data, api_key)
-                st.markdown(f"**{selected_player}**")
-                st.write(report)
+def load(name):
+    return pd.read_csv(ROOT / "data" / name)
 
 
-with tab2:
-    st.subheader("🔍 Scout a New Player")
-    st.markdown("Enter a player's stats below and the ML model will predict whether they are **elite** or not.")
+st.sidebar.header("Filters")
+min_minutes = st.sidebar.slider("Minimum minutes at centre-back", 450, 3000, 900, 90)
+scored = score(load("season.csv"), min_minutes)  # percentiles are against everyone with these minutes
+league = st.sidebar.selectbox("League", ["All"] + sorted(scored["league"].unique()))
+shown = scored if league == "All" else scored[scored["league"] == league]
+shown = shown.sort_values("score", ascending=False)
+names = {row.player_id: f"{row.player} ({row.team})" for row in scored.itertuples()}
 
-    if not os.path.exists("models/random_forest.pkl"):
-        st.warning("No trained model found. Run scripts/train_models.py first.")
-    else:
-        col1, col2 = st.columns(2)
+ranking, compare, alike, evidence = st.tabs(
+    ["📊 Rankings", "🕸️ Compare & report", "🔍 Similar players", "🧪 Does it hold up?"])
 
-        with col1:
-            player_name = st.text_input("Player Name", placeholder="e.g. John Smith")
-            tkl = st.number_input("Tackles per 90", min_value=0.0, max_value=15.0, value=3.0, step=0.1)
-            tklw = st.number_input("Tackles Won per 90", min_value=0.0, max_value=15.0, value=2.0, step=0.1)
-            blocks = st.number_input("Blocks per 90", min_value=0.0, max_value=10.0, value=1.5, step=0.1)
+with ranking:
+    st.metric("Centre-backs shown", len(shown))
+    columns = ["player", "team", "league", "minutes", "score"] + METRICS
+    table = shown[columns].rename(columns={m: LABELS[m] for m in METRICS})
+    st.dataframe(table.round(1), width="stretch", hide_index=True)
+    st.caption("Counts are per 90 minutes. Tackles, interceptions, blocks and clearances are possession-adjusted. "
+               "Clearances are shown but not scored.")
 
-        with col2:
-            age = st.number_input("Age", min_value=16, max_value=40, value=24)
-            ints = st.number_input("Interceptions per 90", min_value=0.0, max_value=10.0, value=2.0, step=0.1)
-            clr = st.number_input("Clearances per 90", min_value=0.0, max_value=20.0, value=5.0, step=0.1)
-            err = st.number_input("Errors per 90", min_value=0.0, max_value=5.0, value=0.1, step=0.05)
-            nineties = st.number_input("90s Played", min_value=0.0, max_value=40.0, value=15.0, step=0.5)
+with compare:
+    chosen = st.multiselect("Players to compare (up to 3)", list(names), max_selections=3,
+                            default=list(shown["player_id"].head(2)), format_func=names.get)
+    if chosen:
+        figure = go.Figure()
+        for player_id in chosen:
+            row = scored[scored["player_id"] == player_id].iloc[0]
+            values = [row[f"{m}_pctl"] for m in METRICS]
+            labels = [LABELS[m] for m in METRICS]
+            figure.add_trace(go.Scatterpolar(r=values + values[:1], theta=labels + labels[:1],
+                                             fill="toself", name=names[player_id]))
+        figure.update_layout(polar=dict(radialaxis=dict(range=[0, 100])), height=550)
+        st.plotly_chart(figure, width="stretch")
+        st.caption("Percentiles. For errors and fouls, higher means more of them, which is worse.")
 
-        if st.button("🔍 Predict", type="primary"):
-            with open("models/random_forest.pkl", "rb") as f:
-                rf_model = pickle.load(f)
-            with open("models/xgboost.pkl", "rb") as f:
-                xgb_model = pickle.load(f)
-            with open("models/scaler.pkl", "rb") as f:
-                scaler = pickle.load(f)
-            with open("models/features.pkl", "rb") as f:
-                features = pickle.load(f)
+        st.subheader("Draft a scouting report")
+        target = st.selectbox("Player", chosen, format_func=names.get)
+        api_key = st.text_input("Anthropic API key (or set ANTHROPIC_API_KEY)", type="password")
+        if st.button("Generate report"):
+            try:
+                with st.spinner("Writing..."):
+                    player = scored[scored["player_id"] == target].iloc[0]
+                    st.write(generate_report(player, api_key or None))
+            except Exception as error:  # show API problems instead of crashing the page
+                st.error(f"Could not generate the report: {error}")
 
-            input_data = {"Tkl": tkl, "TklW": tklw, "Blocks": blocks,
-                         "Int": ints, "Clr": clr, "Err": err, "90s": nineties}
-            input_df = pd.DataFrame([[input_data.get(f, 0) for f in features]], columns=features)
-            input_scaled = scaler.transform(input_df)
+with alike:
+    base = st.selectbox("Find players similar to", list(shown["player_id"]), format_func=names.get)
+    if base is not None:
+        result = similar(scored, base)
+        st.dataframe(result[["player", "team", "league", "score", "similarity"]],
+                     width="stretch", hide_index=True)
+        st.caption("Cosine similarity of percentile profiles: 1.0 means the same shape of strengths and weaknesses.")
 
-            rf_pred = rf_model.predict(input_scaled)[0]
-            rf_prob = rf_model.predict_proba(input_scaled)[0][1]
-            xgb_pred = xgb_model.predict(input_scaled)[0]
-            xgb_prob = xgb_model.predict_proba(input_scaled)[0][1]
-
-            st.divider()
-            st.subheader(f"Results for {player_name or 'Player'}")
-
-            col1, col2, col3 = st.columns(3)
-            col1.metric("Random Forest", "✅ Elite" if rf_pred == 1 else "❌ Not Elite",
-                       f"{rf_prob*100:.1f}% confidence")
-            col2.metric("XGBoost", "✅ Elite" if xgb_pred == 1 else "❌ Not Elite",
-                       f"{xgb_prob*100:.1f}% confidence")
-
-            # Defensive score from formula
-            def_score = (tkl*0.3 + ints*0.25 + clr*0.25 + blocks*0.2)
-            col3.metric("Formula Score", f"{min(def_score*10, 100):.1f}/100")
-
-            if rf_pred == 1 and xgb_pred == 1:
-                st.success(f"Both models agree: {player_name or 'This player'} is **ELITE**. Recommend signing.")
-            elif rf_pred == 0 and xgb_pred == 0:
-                st.error(f"Both models agree: {player_name or 'This player'} is **NOT elite**. Pass.")
-            else:
-                st.warning("Models disagree. Monitor the player for more data before deciding.")
+with evidence:
+    results = json.loads((ROOT / "data" / "evaluation.json").read_text())
+    st.write(f"Each player's first half-season is used to predict his second half. "
+             f"{results['players']} players had at least {results['min_minutes_per_half']} minutes in both.")
+    st.subheader("Which numbers repeat?")
+    st.dataframe(pd.DataFrame([(LABELS[k], v) for k, v in results["repeatability"].items()],
+                              columns=["Metric", "First vs second half correlation"]),
+                 width="stretch", hide_index=True)
+    st.subheader("Predicting a top-30% second half")
+    st.dataframe(pd.DataFrame([(k, v["mean"], v["std"]) for k, v in results["roc_auc"].items()],
+                              columns=["Method", "ROC AUC", "Std dev"]),
+                 width="stretch", hide_index=True)
+    st.info("The machine learning models do about the same as reusing the first-half score.")

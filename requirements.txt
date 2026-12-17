@@ -1,9 +1,9 @@
 pandas
 numpy
 requests
-beautifulsoup4
 scikit-learn
 xgboost
 anthropic
-streamlit
+streamlit>=1.50
 plotly
+pytest
