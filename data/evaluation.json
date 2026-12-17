@@ -14,6 +14,12 @@
     "tackle_success_pct": 0.12,
     "errors_p90": 0.1
   },
+  "forecast_error": {
+    "Same as first half": 11.19,
+    "League-wide average": 10.92,
+    "First-half score, pulled toward average": 9.84,
+    "Ridge regression on all first-half stats": 9.35
+  },
   "roc_auc": {
     "First-half score (baseline)": {
       "mean": 0.742,

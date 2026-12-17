@@ -96,8 +96,12 @@ with evidence:
     st.dataframe(pd.DataFrame([(LABELS[k], v) for k, v in results["repeatability"].items()],
                               columns=["Metric", "First vs second half correlation"]),
                  width="stretch", hide_index=True)
+    st.subheader("Forecasting the second-half score")
+    st.dataframe(pd.DataFrame(results["forecast_error"].items(),
+                              columns=["Method", "Average miss (score points, lower is better)"]),
+                 width="stretch", hide_index=True)
     st.subheader("Predicting a top-30% second half")
     st.dataframe(pd.DataFrame([(k, v["mean"], v["std"]) for k, v in results["roc_auc"].items()],
                               columns=["Method", "ROC AUC", "Std dev"]),
                  width="stretch", hide_index=True)
-    st.info("The machine learning models do about the same as reusing the first-half score.")
+    st.info("For a yes/no top-30% call, Random Forest and XGBoost do about the same as reusing the first-half score.")
